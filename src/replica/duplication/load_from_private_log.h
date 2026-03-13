@@ -78,9 +78,8 @@ public:
     static constexpr int MAX_ALLOWED_FILE_REPEATS{10};
 
 private:
-    void find_log_file_to_start(const mutation_log::log_file_map_by_index &log_files);
+    void find_log_file_to_start(const mutation_log::log_file_map_by_index &log_file_map);
 
-private:
     friend class load_from_private_log_test;
     friend class load_fail_mode_test;
     FRIEND_TEST(load_fail_mode_test, fail_skip);
