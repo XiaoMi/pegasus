@@ -46,7 +46,6 @@
 #include "runtime/message_utils.h"
 #include "utils/autoref_ptr.h"
 #include "utils/blob.h"
-#include "utils/chrono_literals.h"
 #include "utils/error_code.h"
 #include "utils/errors.h"
 #include "utils/flags.h"
@@ -65,13 +64,12 @@ METRIC_DEFINE_counter(replica,
                       dsn::metric_unit::kRequests,
                       "The number of failed DUPLICATE requests sent from client");
 
-namespace dsn {
-namespace replication {
+namespace dsn::replication {
 struct replica_base;
 
 DSN_DEFINE_uint64(replication,
                   dup_max_allowed_write_size,
-                  1 << 20,
+                  1ULL << 20U,
                   "The maximum piece of request can be add to "
                   "the duplication batch, 0 means no check");
 DSN_TAG_VARIABLE(dup_max_allowed_write_size, FT_MUTABLE);
@@ -84,13 +82,9 @@ DSN_TAG_VARIABLE(dup_max_allowed_write_size, FT_MUTABLE);
             return std::make_unique<pegasus::server::pegasus_mutation_duplicator>(r, remote, app);
         };
 
-} // namespace replication
-} // namespace dsn
+} // namespace dsn::replication
 
-namespace pegasus {
-namespace server {
-
-using namespace dsn::literals::chrono_literals;
+namespace pegasus::server {
 
 /*extern*/ uint64_t get_hash_from_request(dsn::task_code tc, const dsn::blob &data)
 {
@@ -114,6 +108,22 @@ using namespace dsn::literals::chrono_literals;
         dsn::from_blob_to_thrift(data, thrift_request);
         return pegasus_hash_key_hash(thrift_request.hash_key);
     }
+    if (tc == dsn::apps::RPC_RRDB_RRDB_INCR) {
+        dsn::apps::incr_request thrift_request;
+        dsn::from_blob_to_thrift(data, thrift_request);
+        return pegasus_key_hash(thrift_request.key);
+    }
+    if (tc == dsn::apps::RPC_RRDB_RRDB_CHECK_AND_SET) {
+        dsn::apps::check_and_set_request thrift_request;
+        dsn::from_blob_to_thrift(data, thrift_request);
+        return pegasus_hash_key_hash(thrift_request.hash_key);
+    }
+    if (tc == dsn::apps::RPC_RRDB_RRDB_CHECK_AND_MUTATE) {
+        dsn::apps::check_and_mutate_request thrift_request;
+        dsn::from_blob_to_thrift(data, thrift_request);
+        return pegasus_hash_key_hash(thrift_request.hash_key);
+    }
+
     LOG_FATAL("unexpected task code: {}", tc);
     __builtin_unreachable();
 }
@@ -217,7 +227,8 @@ void pegasus_mutation_duplicator::on_duplicate_reply(uint64_t hash,
         if (perr != PERR_OK || err != dsn::ERR_OK) {
             // retry this rpc
             _inflights[hash].push_front(rpc);
-            _env.schedule([hash, cb, this]() { send(hash, cb); }, 1_s);
+            _env.schedule([hash, cb, this]() { send(hash, cb); }, std::chrono::seconds(1));
+
             return;
         }
         if (_inflights[hash].empty()) {
@@ -285,7 +296,7 @@ void pegasus_mutation_duplicator::duplicate(mutation_tuple_set muts, callback cb
             uint64_t hash = get_hash_from_request(rpc_code, raw_message);
             duplicate_rpc rpc(std::move(batch_request),
                               dsn::apps::RPC_RRDB_RRDB_DUPLICATE,
-                              100_s, // TODO(wutao1): configurable timeout.
+                              std::chrono::seconds(100), // TODO(wutao1): configurable timeout.
                               hash);
             _inflights[hash].push_back(std::move(rpc));
             batch_request = std::make_unique<dsn::apps::duplicate_request>();
@@ -303,5 +314,4 @@ void pegasus_mutation_duplicator::duplicate(mutation_tuple_set muts, callback cb
     }
 }
 
-} // namespace server
-} // namespace pegasus
+} // namespace pegasus::server
