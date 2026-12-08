@@ -45,10 +45,10 @@ block_service_registry::block_service_registry()
               "hdfs_service", block_filesystem::create<hdfs_service>, PROVIDER_TYPE_MAIN),
           "register hdfs_service failed");
 
-    // juice_service use hdfs_service as default provider
+    // juicefs_service uses hdfs_service as the default provider
     CHECK(utils::factory_store<block_filesystem>::register_factory(
               BLOCK_SERVICE_JUICEFS, block_filesystem::create<hdfs_service>, PROVIDER_TYPE_MAIN),
-          "register juice_service failed");
+          "register juicefs_service failed");
 
     CHECK(utils::factory_store<block_filesystem>::register_factory(
               "local_service", block_filesystem::create<local_service>, PROVIDER_TYPE_MAIN),
