@@ -33,6 +33,7 @@
 #include "client_lib/pegasus_client_impl.h"
 #include "common/duplication_common.h"
 #include "common/gpid.h"
+#include "common/replication.codes.h"
 #include "duplication_internal_types.h"
 #include "pegasus/client.h"
 #include "pegasus_key_schema.h"
