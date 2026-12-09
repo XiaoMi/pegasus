@@ -98,6 +98,8 @@ private:
 
     void remove_all_duplications()
     {
+        zauto_lock l(_lock);
+
         // fast path
         if (_duplications.empty())
             return;
