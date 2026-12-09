@@ -67,6 +67,13 @@
     TypeName(const TypeName &) = delete;                                                           \
     void operator=(const TypeName &) = delete
 
+// Same as DISALLOW_COPY_AND_ASSIGN, but for the move constructor and move
+// assignment. Mirrors master's `DISALLOW_MOVE_AND_ASSIGN` (master defines both
+// through DECLARE_COPY_AND_ASSIGN / DECLARE_MOVE_AND_ASSIGN in this header).
+#define DISALLOW_MOVE_AND_ASSIGN(TypeName)                                                         \
+    TypeName(TypeName &&) = delete;                                                                \
+    void operator=(TypeName &&) = delete
+
 #if defined OS_LINUX || defined OS_CYGWIN
 
 // _BIG_ENDIAN

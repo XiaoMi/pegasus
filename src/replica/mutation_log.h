@@ -587,6 +587,7 @@ public:
 
 private:
     DISALLOW_COPY_AND_ASSIGN(mutation_log_private);
+    DISALLOW_MOVE_AND_ASSIGN(mutation_log_private);
 
     // async write pending mutations into log file
     // Preconditions:
