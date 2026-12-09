@@ -32,6 +32,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/pegasus_utils.h"
 #include "client_lib/pegasus_client_impl.h"
 #include "common/common.h"
 #include "common/duplication_common.h"
@@ -40,6 +41,7 @@
 #include "gutil/map_util.h"
 #include "pegasus/client.h"
 #include "pegasus_key_schema.h"
+#include "pegasus_rpc_types.h"
 #include "rpc/rpc_message.h"
 #include "rrdb/rrdb.code.definition.h"
 #include "rrdb/rrdb_types.h"
@@ -63,6 +65,12 @@ METRIC_DEFINE_counter(replica,
                       dup_shipped_failed_requests,
                       dsn::metric_unit::kRequests,
                       "The number of failed DUPLICATE requests sent from client");
+
+METRIC_DEFINE_counter(replica,
+                      dup_retry_non_idempotent_duplicate_request,
+                      dsn::metric_unit::kRequests,
+                      "The number of non-idempotent write requests retried when duplicating "
+                      "to the remote cluster");
 
 namespace dsn::replication {
 struct replica_base;
@@ -134,7 +142,8 @@ pegasus_mutation_duplicator::pegasus_mutation_duplicator(dsn::replication::repli
     : mutation_duplicator(r),
       _remote_cluster(remote_cluster),
       METRIC_VAR_INIT_replica(dup_shipped_successful_requests),
-      METRIC_VAR_INIT_replica(dup_shipped_failed_requests)
+      METRIC_VAR_INIT_replica(dup_shipped_failed_requests),
+      METRIC_VAR_INIT_replica(dup_retry_non_idempotent_duplicate_request)
 {
     // initialize pegasus-client when this class is first time used.
     static __attribute__((unused)) bool _dummy = pegasus_client_factory::initialize(nullptr);
@@ -229,6 +238,8 @@ void pegasus_mutation_duplicator::on_duplicate_reply(uint64_t hash,
             _inflights[hash].push_front(rpc);
             _env.schedule([hash, cb, this]() { send(hash, cb); }, std::chrono::seconds(1));
 
+            log_non_idempotent_rpc_retry_if_need(rpc);
+
             return;
         }
         if (_inflights[hash].empty()) {
@@ -241,6 +252,58 @@ void pegasus_mutation_duplicator::on_duplicate_reply(uint64_t hash,
             // start next rpc immediately
             _env.schedule([hash, cb, this]() { send(hash, cb); });
             return;
+        }
+    }
+}
+
+void pegasus_mutation_duplicator::log_non_idempotent_rpc_retry_if_need(duplicate_rpc &rpc)
+{
+    if (!FLAGS_duplication_unsafe_allow_non_idempotent) {
+        return;
+    }
+
+    for (const auto &entry : rpc.request().entries) {
+        dsn::task_code tc = entry.task_code;
+        if (tc != dsn::apps::RPC_RRDB_RRDB_INCR && tc != dsn::apps::RPC_RRDB_RRDB_CHECK_AND_SET &&
+            tc != dsn::apps::RPC_RRDB_RRDB_CHECK_AND_MUTATE) {
+            continue;
+        }
+
+        METRIC_VAR_INCREMENT(dup_retry_non_idempotent_duplicate_request);
+
+        // Randomly log 1% of the non-idempotent duplicate RPC retries to avoid
+        // excessive log volume under high QPS.
+        if (dsn::rand::next_double01() > 0.01) {
+            continue;
+        }
+
+        // Decode the request from the raw payload instead of building a message_ex: the
+        // latter carries a reference that must be released by the caller, and the sampled
+        // log path used to leak one message per retried non-idempotent RPC.
+        if (tc == dsn::apps::RPC_RRDB_RRDB_INCR) {
+            dsn::apps::incr_request incr;
+            dsn::from_blob_to_thrift(entry.raw_message, incr);
+            LOG_DEBUG_PREFIX(
+                "Non-idempotent write RPC_RRDB_RRDB_INCR has been retried when doing duplication, "
+                "key is [{}]",
+                pegasus::utils::c_escape_sensitive_string(incr.key));
+        } else if (tc == dsn::apps::RPC_RRDB_RRDB_CHECK_AND_SET) {
+            dsn::apps::check_and_set_request check_and_set;
+            dsn::from_blob_to_thrift(entry.raw_message, check_and_set);
+            LOG_DEBUG_PREFIX(
+                "Non-idempotent write RPC_RRDB_RRDB_CHECK_AND_SET has been retried when doing "
+                "duplication, hash key [{}], check sort key [{}], set sort key [{}]",
+                pegasus::utils::c_escape_sensitive_string(check_and_set.hash_key),
+                pegasus::utils::c_escape_sensitive_string(check_and_set.check_sort_key),
+                pegasus::utils::c_escape_sensitive_string(check_and_set.set_sort_key));
+        } else if (tc == dsn::apps::RPC_RRDB_RRDB_CHECK_AND_MUTATE) {
+            dsn::apps::check_and_mutate_request check_and_mutate;
+            dsn::from_blob_to_thrift(entry.raw_message, check_and_mutate);
+            LOG_DEBUG_PREFIX(
+                "Non-idempotent write RPC_RRDB_RRDB_CHECK_AND_MUTATE has been retried when doing "
+                "duplication, hash key [{}], check sort key [{}]",
+                pegasus::utils::c_escape_sensitive_string(check_and_mutate.hash_key),
+                pegasus::utils::c_escape_sensitive_string(check_and_mutate.check_sort_key));
         }
     }
 }
