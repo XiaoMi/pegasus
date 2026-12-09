@@ -32,6 +32,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/pegasus_utils.h"
 #include "client_lib/pegasus_client_impl.h"
 #include "common/common.h"
 #include "common/duplication_common.h"
@@ -39,13 +40,12 @@
 #include "duplication_internal_types.h"
 #include "gutil/map_util.h"
 #include "pegasus/client.h"
-#include "pegasus_rpc_types.h"
 #include "pegasus_key_schema.h"
+#include "pegasus_rpc_types.h"
 #include "rpc/rpc_message.h"
 #include "rrdb/rrdb.code.definition.h"
 #include "rrdb/rrdb_types.h"
 #include "runtime/message_utils.h"
-#include "base/pegasus_utils.h"
 #include "utils/autoref_ptr.h"
 #include "utils/blob.h"
 #include "utils/error_code.h"
@@ -277,16 +277,19 @@ void pegasus_mutation_duplicator::log_non_idempotent_rpc_retry_if_need(duplicate
             continue;
         }
 
-        dsn::message_ex *write = dsn::from_blob_to_received_msg(entry.task_code, entry.raw_message);
-
+        // Decode the request from the raw payload instead of building a message_ex: the
+        // latter carries a reference that must be released by the caller, and the sampled
+        // log path used to leak one message per retried non-idempotent RPC.
         if (tc == dsn::apps::RPC_RRDB_RRDB_INCR) {
-            auto incr = incr_rpc(write).request();
+            dsn::apps::incr_request incr;
+            dsn::from_blob_to_thrift(entry.raw_message, incr);
             LOG_DEBUG_PREFIX(
                 "Non-idempotent write RPC_RRDB_RRDB_INCR has been retried when doing duplication, "
                 "key is [{}]",
                 pegasus::utils::c_escape_sensitive_string(incr.key));
         } else if (tc == dsn::apps::RPC_RRDB_RRDB_CHECK_AND_SET) {
-            auto check_and_set = check_and_set_rpc(write).request();
+            dsn::apps::check_and_set_request check_and_set;
+            dsn::from_blob_to_thrift(entry.raw_message, check_and_set);
             LOG_DEBUG_PREFIX(
                 "Non-idempotent write RPC_RRDB_RRDB_CHECK_AND_SET has been retried when doing "
                 "duplication, hash key [{}], check sort key [{}], set sort key [{}]",
@@ -294,7 +297,8 @@ void pegasus_mutation_duplicator::log_non_idempotent_rpc_retry_if_need(duplicate
                 pegasus::utils::c_escape_sensitive_string(check_and_set.check_sort_key),
                 pegasus::utils::c_escape_sensitive_string(check_and_set.set_sort_key));
         } else if (tc == dsn::apps::RPC_RRDB_RRDB_CHECK_AND_MUTATE) {
-            auto check_and_mutate = check_and_mutate_rpc(write).request();
+            dsn::apps::check_and_mutate_request check_and_mutate;
+            dsn::from_blob_to_thrift(entry.raw_message, check_and_mutate);
             LOG_DEBUG_PREFIX(
                 "Non-idempotent write RPC_RRDB_RRDB_CHECK_AND_MUTATE has been retried when doing "
                 "duplication, hash key [{}], check sort key [{}]",
