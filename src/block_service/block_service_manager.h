@@ -17,11 +17,11 @@
 
 #pragma once
 
-#include <stdint.h>
+#include <cstddef>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <string>
-
 #include "utils/error_code.h"
 #include "utils/singleton.h"
 #include "utils/zlocks.h"
@@ -29,6 +29,12 @@
 namespace dsn {
 namespace dist {
 namespace block_service {
+
+// JuiceFS provider URL prefix (e.g., jfs://volume@cluster_name).
+// `v2.5` builds with C++14 (master uses C++17), so this is a `std::string`
+// instead of master's `std::string_view`.
+const std::string JUICEFS_PROVIDER_PREFIX = "jfs://";
+
 class block_filesystem;
 
 // a singleton for rDSN service_engine to register all blocks, this should be called only once
@@ -50,6 +56,22 @@ public:
     block_service_manager();
     ~block_service_manager();
     block_filesystem *get_or_create_block_filesystem(const std::string &provider);
+
+    static bool is_juicefs_provider(const std::string &provider)
+    {
+        // `v2.5` does not vendor abseil, so compare the prefix directly instead of
+        // using master's absl::StartsWith.
+        if (provider.compare(0, JUICEFS_PROVIDER_PREFIX.size(), JUICEFS_PROVIDER_PREFIX) != 0) {
+            return false;
+        }
+        std::string remaining = provider.substr(JUICEFS_PROVIDER_PREFIX.size());
+        size_t at_pos = remaining.find('@');
+        if (at_pos == std::string::npos || at_pos == 0) {
+            return false;
+        }
+        std::string host = remaining.substr(at_pos + 1);
+        return !host.empty();
+    }
 
     // download files from remote file system
     // \return  ERR_FILE_OPERATION_FAILED: local file system error
