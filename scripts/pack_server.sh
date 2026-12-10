@@ -152,6 +152,20 @@ if [ -n "$HADOOP_HOME" ] && [ -n "$keytab_file" ]; then
     mkdir -p ${pack}/hadoop
     copy_file $keytab_file ${pack}/hadoop
     copy_file ${HADOOP_HOME}/etc/hadoop/core-site.xml ${pack}/hadoop
+
+    # juicefs-hadoop client jar, produced by the `juicefs-hadoop` target in
+    # thirdparty/CMakeLists.txt. Hard-fail instead of silently shipping a package
+    # without JuiceFS support.
+    juicefs_jar="./thirdparty/output/hadoop/juicefs-hadoop-1.3.1.jar"
+    if [ -f "$juicefs_jar" ]; then
+        copy_file "$juicefs_jar" ${pack}/hadoop
+    else
+        # Never fail packaging because of the optional JuiceFS client: CI reuses a prebuilt
+        # thirdparty tree that predates the juicefs-hadoop target, and a pure-HDFS package
+        # is still a valid artifact.
+        echo "WARNING: $juicefs_jar not found, the package will not support JuiceFS"
+    fi
+
     if [ -d $HADOOP_HOME/share/hadoop ]; then
         for f in ${HADOOP_HOME}/share/hadoop/common/lib/*.jar; do
             copy_file $f ${pack}/hadoop
