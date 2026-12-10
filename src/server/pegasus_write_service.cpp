@@ -404,6 +404,36 @@ int pegasus_write_service::duplicate(int64_t decree,
             }
             continue;
         }
+
+        // Non-idempotent writes (incr / check_and_set / check_and_mutate) forwarded by the source
+        // cluster through duplication. They are only reachable when
+        // FLAGS_duplication_unsafe_allow_non_idempotent is enabled on the source as well; apply
+        // them here instead of replying kInvalidArgument.
+        if (request.task_code == dsn::apps::RPC_RRDB_RRDB_INCR) {
+            incr_rpc rpc(write);
+            resp.__set_error(_impl->incr(ctx.decree, rpc.request(), rpc.response()));
+            if (resp.error != rocksdb::Status::kOk) {
+                return resp.error;
+            }
+            continue;
+        }
+        if (request.task_code == dsn::apps::RPC_RRDB_RRDB_CHECK_AND_SET) {
+            check_and_set_rpc rpc(write);
+            resp.__set_error(_impl->check_and_set(ctx.decree, rpc.request(), rpc.response()));
+            if (resp.error != rocksdb::Status::kOk) {
+                return resp.error;
+            }
+            continue;
+        }
+        if (request.task_code == dsn::apps::RPC_RRDB_RRDB_CHECK_AND_MUTATE) {
+            check_and_mutate_rpc rpc(write);
+            resp.__set_error(_impl->check_and_mutate(ctx.decree, rpc.request(), rpc.response()));
+            if (resp.error != rocksdb::Status::kOk) {
+                return resp.error;
+            }
+            continue;
+        }
+
         resp.__set_error(rocksdb::Status::kInvalidArgument);
         resp.__set_error_hint(fmt::format("unrecognized task code {}", request.task_code));
         return empty_put(ctx.decree);

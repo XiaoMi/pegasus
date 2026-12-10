@@ -90,6 +90,28 @@ using namespace dsn::literals::chrono_literals;
         dsn::from_blob_to_thrift(data, thrift_request);
         return pegasus_hash_key_hash(thrift_request.hash_key);
     }
+    // Non-idempotent writes forwarded through duplication (only possible when
+    // FLAGS_duplication_unsafe_allow_non_idempotent is enabled on the source cluster). Without
+    // these cases a batch containing them would be shipped to the wrong remote partition and the
+    // receiver writes it without any ownership check, silently diverging the backup cluster.
+    //
+    // INCR takes a whole user key, which may be a composite key, so use the composite-key aware
+    // hash; check_and_set / check_and_mutate carry an explicit hash_key.
+    if (tc == dsn::apps::RPC_RRDB_RRDB_INCR) {
+        dsn::apps::incr_request thrift_request;
+        dsn::from_blob_to_thrift(data, thrift_request);
+        return pegasus_key_hash(thrift_request.key);
+    }
+    if (tc == dsn::apps::RPC_RRDB_RRDB_CHECK_AND_SET) {
+        dsn::apps::check_and_set_request thrift_request;
+        dsn::from_blob_to_thrift(data, thrift_request);
+        return pegasus_hash_key_hash(thrift_request.hash_key);
+    }
+    if (tc == dsn::apps::RPC_RRDB_RRDB_CHECK_AND_MUTATE) {
+        dsn::apps::check_and_mutate_request thrift_request;
+        dsn::from_blob_to_thrift(data, thrift_request);
+        return pegasus_hash_key_hash(thrift_request.hash_key);
+    }
     LOG_FATAL("unexpected task code: {}", tc);
     __builtin_unreachable();
 }

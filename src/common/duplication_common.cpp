@@ -40,6 +40,14 @@ DSN_DEFINE_uint32(replication,
                   "send mutation log batch bytes size per rpc");
 DSN_TAG_VARIABLE(duplicate_log_batch_bytes, FT_MUTABLE);
 
+DSN_DEFINE_bool(replication,
+                duplication_unsafe_allow_non_idempotent,
+                false,
+                "Allow receiving client non-idempotent write requests (incr, check_and_set, "
+                "check_and_mutate) and sending them to the backup cluster when doing duplication. "
+                "UNSAFE: retries or duplicate delivery may cause data inconsistency on backup.");
+DSN_TAG_VARIABLE(duplication_unsafe_allow_non_idempotent, FT_MUTABLE);
+
 const std::string duplication_constants::kDuplicationCheckpointRootDir /*NOLINT*/ = "duplication";
 const std::string duplication_constants::kClustersSectionName /*NOLINT*/ = "pegasus.clusters";
 const std::string duplication_constants::kDuplicationEnvMasterClusterKey /*NOLINT*/ =
