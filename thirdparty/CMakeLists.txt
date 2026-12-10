@@ -485,7 +485,8 @@ ExternalProject_Add(lz4
         DOWNLOAD_NO_PROGRESS true
 )
 
-option(ROCKSDB_PORTABLE "Minimum CPU arch to support, or 0 = current CPU, 1 = baseline CPU" 0)
+set(ROCKSDB_PORTABLE "0" CACHE STRING "Minimum CPU arch to support, or 0 = current CPU, 1 = baseline CPU")
+message(STATUS "ROCKSDB_PORTABLE = ${ROCKSDB_PORTABLE}")
 set(ROCKSDB_OPTIONS
         -DFAIL_ON_WARNINGS=OFF
         -DWITH_BENCHMARK_TOOLS=OFF
