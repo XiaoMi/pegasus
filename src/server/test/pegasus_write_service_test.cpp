@@ -280,6 +280,75 @@ TEST_F(pegasus_write_service_test, duplicate_not_batched)
     }
 }
 
+TEST_F(pegasus_write_service_test, duplicate_non_idempotent_writes)
+{
+    // The receiver used to reply kInvalidArgument for INCR / CHECK_AND_SET / CHECK_AND_MUTATE
+    // forwarded through duplication, so the backup cluster silently lost them. They are applied
+    // now; enabling them end to end still requires
+    // FLAGS_duplication_unsafe_allow_non_idempotent on the source cluster.
+    std::string hash_key = "dup_unsafe_hash";
+    std::string sort_key = "dup_unsafe_sort";
+
+    dsn::apps::duplicate_request duplicate;
+    dsn::apps::duplicate_entry entry;
+    entry.timestamp = 1000;
+    entry.cluster_id = 2;
+    dsn::apps::duplicate_response resp;
+
+    {
+        dsn::apps::incr_request req;
+        pegasus::pegasus_generate_key(req.key, hash_key, sort_key);
+        req.increment = 1;
+        req.expire_ts_seconds = 0;
+        dsn::message_ptr msg = pegasus::create_incr_request(req);
+
+        entry.task_code = dsn::apps::RPC_RRDB_RRDB_INCR;
+        entry.raw_message = dsn::move_message_to_blob(msg.get());
+        duplicate.entries.clear();
+        duplicate.entries.emplace_back(entry);
+        _write_svc->duplicate(1, duplicate, resp);
+        ASSERT_EQ(rocksdb::Status::kOk, resp.error);
+    }
+
+    {
+        dsn::apps::check_and_set_request req;
+        req.hash_key.assign(hash_key.data(), 0, hash_key.length());
+        req.check_sort_key.assign(sort_key.data(), 0, sort_key.length());
+        req.check_type = dsn::apps::cas_check_type::CT_VALUE_NOT_EXIST;
+        req.set_diff_sort_key = false;
+        req.set_value.assign("cas_value", 0, 9);
+        req.set_expire_ts_seconds = 0;
+        dsn::message_ptr msg = pegasus::create_check_and_set_request(req);
+
+        entry.task_code = dsn::apps::RPC_RRDB_RRDB_CHECK_AND_SET;
+        entry.raw_message = dsn::move_message_to_blob(msg.get());
+        duplicate.entries.clear();
+        duplicate.entries.emplace_back(entry);
+        _write_svc->duplicate(1, duplicate, resp);
+        ASSERT_EQ(rocksdb::Status::kOk, resp.error);
+    }
+
+    {
+        dsn::apps::check_and_mutate_request req;
+        req.hash_key.assign(hash_key.data(), 0, hash_key.length());
+        req.check_sort_key.assign(sort_key.data(), 0, sort_key.length());
+        req.check_type = dsn::apps::cas_check_type::CT_VALUE_NOT_EXIST;
+        req.mutate_list.emplace_back();
+        req.mutate_list.back().operation = dsn::apps::mutate_operation::MO_PUT;
+        req.mutate_list.back().sort_key.assign(sort_key.data(), 0, sort_key.length());
+        req.mutate_list.back().value.assign("cam_value", 0, 9);
+        req.mutate_list.back().set_expire_ts_seconds = 0;
+        dsn::message_ptr msg = pegasus::create_check_and_mutate_request(req);
+
+        entry.task_code = dsn::apps::RPC_RRDB_RRDB_CHECK_AND_MUTATE;
+        entry.raw_message = dsn::move_message_to_blob(msg.get());
+        duplicate.entries.clear();
+        duplicate.entries.emplace_back(entry);
+        _write_svc->duplicate(1, duplicate, resp);
+        ASSERT_EQ(rocksdb::Status::kOk, resp.error);
+    }
+}
+
 TEST_F(pegasus_write_service_test, duplicate_batched)
 {
     std::string hash_key = "hash_key";
