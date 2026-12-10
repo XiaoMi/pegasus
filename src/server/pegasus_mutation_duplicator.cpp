@@ -33,6 +33,7 @@
 #include "client_lib/pegasus_client_impl.h"
 #include "common/duplication_common.h"
 #include "common/gpid.h"
+#include "common/replication.codes.h"
 #include "duplication_internal_types.h"
 #include "pegasus/client.h"
 #include "pegasus_key_schema.h"
@@ -220,6 +221,12 @@ void pegasus_mutation_duplicator::duplicate(mutation_tuple_set muts, callback cb
             // ignore if it is a DUPLICATE
             // Because DUPLICATE comes from other clusters should not be forwarded to any other
             // destinations. A DUPLICATE is meant to be targeting only one cluster.
+            continue;
+        } else if (rpc_code == dsn::apps::RPC_RRDB_RRDB_BULK_LOAD) {
+            // ignore if it is a BULK_LOAD, otherwise the remote cluster would crash.
+            // BULK_LOAD is a control-flow RPC and its data is not duplicated, so bulkload has to
+            // be performed on both clusters if the same data is expected on both sides.
+            LOG_DEBUG_PREFIX("ignore sending bulkload rpc when doing duplication");
             continue;
         } else {
             dsn::apps::duplicate_entry entry;
