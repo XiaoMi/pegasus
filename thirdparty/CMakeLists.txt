@@ -79,15 +79,20 @@ ExternalProject_Add(boost
         DOWNLOAD_NO_PROGRESS true
 )
 
-# JuiceFS Hadoop JAR -> output/hadoop/juicefs-hadoop-1.3.1.jar (match pack_server.sh)
+# JuiceFS Hadoop JAR -> output/hadoop/juicefs-hadoop-1.3.1.jar (match pack_server.sh).
+# It is published as a plain jar, so download it with the same URL form as the other
+# third-party dependencies and disable extraction (there is no archive to unpack).
+# TODO: add the OSS mirror next to the upstream URL once the artifact is uploaded there.
 set(JUICEFS_JAR "output/hadoop/juicefs-hadoop-1.3.1.jar")
-set(JUICEFS_DL "${TP_DIR}/build/Download/juicefs-hadoop/juicefs-hadoop-1.3.1.jar")
+set(JUICEFS_JAR_MD5 "f374dfbfbdc4b83417cfea78a6728c54")
 ExternalProject_Add(juicefs-hadoop
-    DOWNLOAD_COMMAND ${CMAKE_COMMAND} -E make_directory ${TP_DIR}/build/Download/juicefs-hadoop
-        COMMAND curl -L -o "${JUICEFS_DL}" "https://github.com/juicedata/juicefs/releases/download/v1.3.1/juicefs-hadoop-1.3.1.jar"
-    CONFIGURE_COMMAND "" BUILD_COMMAND ""
-    INSTALL_COMMAND ${CMAKE_COMMAND} -E copy "${JUICEFS_DL}" "${TP_DIR}/${JUICEFS_JAR}"
-    DOWNLOAD_NO_PROGRESS true)
+        URL "https://github.com/juicedata/juicefs/releases/download/v1.3.1/juicefs-hadoop-1.3.1.jar"
+        URL_MD5 ${JUICEFS_JAR_MD5}
+        DOWNLOAD_NO_EXTRACT true
+        DOWNLOAD_NO_PROGRESS true
+        CONFIGURE_COMMAND ""
+        BUILD_COMMAND ""
+        INSTALL_COMMAND ${CMAKE_COMMAND} -E copy "<DOWNLOADED_FILE>" "${TP_DIR}/${JUICEFS_JAR}")
 
 # header-only
 file(MAKE_DIRECTORY ${TP_OUTPUT}/include/concurrentqueue)
